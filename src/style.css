@@ -930,6 +930,10 @@ table { border-collapse: collapse; width: 100%; }
   .sheet.narrow { margin-top: 14px; max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px); }
 }
 .sheet.narrow .sheet-body { padding-bottom: 12px; }
+/* The small sheet's height follows its content, so its body starts from its content's height and shrinks, and
+   scrolls, once the sheet reaches its largest height. A body that grows from a height of zero, as flex: 1 gives
+   it, counts as zero toward the sheet's height in Safari, and the sheet then shows only its head. */
+.sheet.narrow .sheet-body { flex: 0 1 auto; }
 .lede { max-width: 60ch; margin-bottom: 8px; }
 .limhead { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
 .limit { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 60px; border-bottom: 1px solid var(--hair); font-size: 15px; }
@@ -972,6 +976,8 @@ table { border-collapse: collapse; width: 100%; }
   .datenav input[type="date"] { flex: 1; min-width: 0; }
   .sheet { width: 100vw; height: 100vh; height: 100dvh; margin: 0; border: 0; border-radius: 0; }
   .sheet.narrow { width: 100vw; height: fit-content; margin: auto 0 0; border-top: 1px solid var(--edge); }
+  /* On a phone the small sheet stands on the screen's foot, so its content stays above the home indicator. */
+  .sheet.narrow .sheet-body { padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
   /* Each day's label sits on its own line above the row. */
   .wk-rows { grid-template-rows: none; gap: 10px; }
   .wk-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
