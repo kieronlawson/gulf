@@ -257,17 +257,25 @@
       rec.win = now;
       saveTrip(rec.trip).catch(saveFailed);
       wakeOn(); renderRec();
+    } else if (rec.phase === 'on' && shown) {
+      wakeOn();
     }
   }
 
-  /* A screen wake lock keeps the screen on while the page records. */
+  /* A screen wake lock keeps the screen on while the page records. The browser may drop it while the page stays
+     visible, so the release asks again, and so does every return to a visible page. A refused request sets
+     wakeFailed, which the bar shows, and is not repeated: only a granted lock can be released. */
   function wakeOn() {
     if (rec.wake || document.visibilityState !== 'visible') return;
     if (!navigator.wakeLock) { rec.wakeFailed = true; return; }
     navigator.wakeLock.request('screen').then(function (w) {
       if (rec.phase !== 'on') { w.release(); return; }
       rec.wake = w; rec.wakeFailed = false;
-      w.addEventListener('release', function () { if (rec.wake === w) rec.wake = null; });
+      w.addEventListener('release', function () {
+        if (rec.wake !== w) return;
+        rec.wake = null;
+        if (rec.phase === 'on') wakeOn();
+      });
       renderRecLive();
     }, function () { rec.wakeFailed = true; renderRecLive(); });
   }
@@ -459,7 +467,7 @@
      shares only from a tap, and reading the trip takes a moment, so when the share is refused, the file is kept
      ready and the next tap on Export shares it at once. */
   function exportTrip(id) {
-    tripNote = null;
+    if (tripNote) { tripNote = null; renderTrips(); }
     if (tripFiles[id]) { shareFile(tripFiles[id]); return; }
     tripFile(id).then(function (file) { tripFiles[id] = file; shareFile(file); },
       function () { tripNote = 'The page could not read this trip.'; renderTrips(); });
