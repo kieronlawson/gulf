@@ -27,6 +27,19 @@ An iPad without a cellular connection has no GPS. On the water it gets no positi
 | Run home | Note when you left for home and when you reached it. | Your leave time, the page's leave-by time, the time you reached home, and last light. |
 | Without a connection | Out of mobile coverage, close the page and open it again from the Home Screen. | Whether it opens, and the forecast age it shows. |
 
+## Recording a trip
+
+Record trip, on the Now screen, needs a phone with GPS: an iPad without a cellular connection has none. Open the page on the phone from the Home Screen, and fix the phone to the boat. In a hand or a pocket, it measures you, not the boat.
+
+| Check | How | What to note |
+|---|---|---|
+| Permissions | Select Record trip. Allow motion, then location, when the phone asks. | Whether the recording bar appears, with both lamps green. |
+| Ten minutes | Record for ten minutes, then select Stop, Stop. | The number of summaries the bar gave before Stop. It should be about 60. |
+| Screen lock | While recording, lock the phone for a minute, then unlock it. | Whether recording goes on, and whether the trip in Tables shows the pause. |
+| Screen awake | Leave the phone untouched for longer than its Auto-Lock time. | Whether the screen stayed on, or the bar asked you to turn off Auto-Lock. |
+| Ratings | After Stop, rate the trip underway and at rest, and select the worst of it. | Any level that was hard to choose. |
+| Export | Under Tables, Trips, select Export. | Whether the share sheet opened, and whether the file opens in Files or on a computer. |
+
 ## Chop steps
 
 The page rates chop by estimated wave height:

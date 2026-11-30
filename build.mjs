@@ -49,7 +49,7 @@ const data = {
 
 /* The page script is split into files under src/ui/. They share one function scope, so the build
    joins them in this order inside a single function. Later files may use anything an earlier file declares. */
-const UI_FILES = ['core', 'day', 'tables', 'map', 'depth', 'chartmarks', 'marks', 'wheretogo', 'week', 'route', 'now', 'fullmap', 'app'];
+const UI_FILES = ['core', 'day', 'tables', 'map', 'depth', 'chartmarks', 'marks', 'wheretogo', 'week', 'route', 'now', 'trips', 'fullmap', 'app'];
 const ui = '/* Gulf: page behavior. Needs Engine and DATA. */\n(function () {\n  \'use strict\';\n\n' +
   UI_FILES.map((f) => read(`src/ui/${f}.js`)).join('') + '})();\n';
 
@@ -57,10 +57,16 @@ const parts = {
   '/*__CSS__*/': read('src/style.css'),
   '/*__ASTRONOMY__*/': read('node_modules/astronomy-engine/astronomy.browser.min.js'),
   '/*__NEAPS__*/': neaps,
-  '/*__DATA__*/': 'var DATA=' + JSON.stringify(data) + ';\n',
+  '/*__DATA__*/': null,
   '/*__ENGINE__*/': read('src/engine.js'),
   '/*__UI__*/': ui,
 };
+/* The page's version: a hash of everything the page inlines. A recorded trip carries it, so a trip can be matched
+   to the rules that scored it. */
+const pageHash = createHash('sha256').update(read('src/template.html')).update(JSON.stringify(data));
+for (const text of Object.values(parts)) if (text) pageHash.update(text);
+data.version = pageHash.digest('hex').slice(0, 12);
+parts['/*__DATA__*/'] = 'var DATA=' + JSON.stringify(data) + ';\n';
 
 let html = read('src/template.html');
 for (const [marker, text] of Object.entries(parts)) {
