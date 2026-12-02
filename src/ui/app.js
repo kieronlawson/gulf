@@ -240,7 +240,7 @@
       if (b) openDay(+b.getAttribute('data-d0'), +b.getAttribute('data-t'));
     });
     $('weekLimits').addEventListener('click', function () { renderLimits(); openSheet('limits'); });
-    $('tablesOpen').addEventListener('click', function () { openSheet('tables'); });
+    $('tablesOpen').addEventListener('click', function () { renderTrips(); openSheet('tables'); });
     $('tablesClose').addEventListener('click', function () { closeSheet('tables'); });
     $('limitsOpen').addEventListener('click', function () { renderLimits(); openSheet('limits'); });
     $('limitsClose').addEventListener('click', function () { closeSheet('limits'); });
@@ -433,6 +433,7 @@
     renderPlaces();
     wireMapGestures();
     wireNow();
+    wireTrips();
     wireFull();
     renderAll();
     loadWeather(false);

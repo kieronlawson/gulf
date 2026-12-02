@@ -493,6 +493,21 @@ var Engine = (function () {
     var score = comfortScore(h, a, cruise, cruise);
     return { score: score, level: comfortLevel(score), cause: comfortCause(h, a), v: comfortSpeed(h, a, cruise) };
   }
+  /* One leg on a course, in degrees true, for the forecast c: { h, from, breaking, dry }, as scoreRoute's cond
+     gives it. Where the ground is dry, or waves likely break over shallows, the leg is Very rough, whatever its
+     score: dry ground carries no waves, so its score alone would read as calm. The leg then takes the score where
+     Very rough starts, at least, and the lowest comfortable speed, so a clock agrees with the level. The route
+     and the trip record both score with this rule. */
+  function scoreCond(course, c, cruise) {
+    var a = seaAngle(course, c.from), s = scoreLeg(c.h, a, cruise);
+    var r = { h: c.h, a: a, score: s.score, level: s.level, cause: s.cause, v: s.v };
+    if (c.dry || c.breaking) {
+      r.level = COMFORT.names.length - 1; r.cause = c.dry ? 'dry ground' : 'breaking waves';
+      r.score = Math.max(r.score, COMFORT.levels[COMFORT.levels.length - 1]); r.v = Math.min(COMFORT.minKn, cruise);
+      if (c.dry) r.dry = true; else r.breaking = true;
+    }
+    return r;
+  }
 
   /* ---------- A path over water ----------
      grid is a raster of the coastline: { w, h, water, seed }, where water[x + y * w] is 1 for water that counts.
@@ -784,16 +799,8 @@ var Engine = (function () {
       var c = cond(L.x, L.y, t);
       r.t = t;
       if (c) {
-        var a = seaAngle(L.course, c.from), s = scoreLeg(c.h, a, cruise);
-        r.h = c.h; r.a = a; r.score = s.score; r.level = s.level; r.cause = s.cause; r.v = s.v;
-        /* Where the ground is dry, or waves likely break over shallows, the leg is Very rough, whatever its score:
-           dry ground carries no waves, so its score alone would read as calm. The leg then takes the score where
-           Very rough starts, at least, and the lowest comfortable speed, so the clock agrees with the level. */
-        if (c.dry || c.breaking) {
-          r.level = COMFORT.names.length - 1; r.cause = c.dry ? 'dry ground' : 'breaking waves';
-          r.score = Math.max(r.score, COMFORT.levels[COMFORT.levels.length - 1]); r.v = Math.min(COMFORT.minKn, cruise);
-          if (c.dry) r.dry = true; else r.breaking = true;
-        }
+        var s = scoreCond(L.course, c, cruise);
+        for (k in s) r[k] = s[k];
       } else {
         r.level = null; r.v = null;
         missing += L.nm;
@@ -993,6 +1000,158 @@ var Engine = (function () {
     return { depth: tide == null ? null : d.chart + tide, chart: d.chart, tide: tide, spot: spot };
   }
 
+  /* ---------- Recording a trip ----------
+     A phone fixed to the boat measures how hard the boat moves. The page keeps one summary for each 10 seconds,
+     not the raw readings. The phone can sit at any angle, so every measure works from the direction of gravity,
+     which a slow average of the phone's readings gives. Every number the summary uses sits here. */
+  var MOTION = {
+    windowMs: 10000,     /* one summary for each 10 seconds */
+    gravityMs: 2000,     /* the slow average that finds the direction of gravity reaches 63% of a change in this time */
+    g: 9.80665,          /* meters per second squared in one g */
+    hitG: 0.5,           /* a hit is a peak of vertical force over this, in g */
+    rearmG: 0.25,        /* after a hit, the vertical force falls under this before the next hit counts */
+    tiltBand: 0.25,      /* a zero crossing of the tilt passes this share of the tilt's RMS on each side */
+    tiltFloor: 0.5,      /* under this RMS of the tilt, in degrees a second, the tilt has no period */
+    underwayKn: 4        /* at this speed over ground and over, the boat is underway; under it, at rest */
+  };
+
+  function dot3(p, q) { return p[0] * q[0] + p[1] * q[1] + p[2] * q[2]; }
+  function num3(v) { return !!v && isFinite(v[0]) && isFinite(v[1]) && isFinite(v[2]); }
+
+  /* Summarizes motion samples, one window at a time. add(s) takes one sample:
+       t   its time in milliseconds,
+       a   the acceleration without gravity, [x, y, z] in m/s², in the phone's axes,
+       ag  the acceleration with gravity, [x, y, z] in m/s²,
+       r   the rate of turn about the phone's x, y and z axes, in degrees a second.
+     Any of a, ag and r may be null. add returns the vertical force in g, or null.
+     The vertical force is the size of a along the direction of gravity. Only its size counts, because iOS and
+     Android disagree on the sign of the gravity reading. The rate of tilt is r less its part about the direction
+     of gravity, which is the boat turning, not rolling or pitching.
+     take() returns the summary of the samples since the last take, and starts the next window:
+       n           the samples received,
+       vrms, vpeak the root mean square and the largest vertical force, in g,
+       hits        the peaks of vertical force over MOTION.hitG,
+       tilt        the root mean square of the rate of tilt, in degrees a second,
+       tiltPeriod  the average period of the tilt, in seconds, from its zero crossings.
+     A value the samples cannot give is null. restart() also forgets the direction of gravity, as after a gap. */
+  function motionMeter() {
+    var grav = null, lastT = null, armed = true, win;
+    function clear() { win = { n: 0, nv: 0, sv2: 0, peak: 0, hits: 0, nt: 0, st2: 0, tilts: [] }; }
+    clear();
+    function add(s) {
+      win.n++;
+      var dt = lastT == null ? 0 : Math.max(0, Math.min(1000, s.t - lastT));
+      lastT = s.t;
+      if (num3(s.ag)) {
+        if (!grav) grav = s.ag.slice();
+        else for (var i = 0; i < 3; i++) grav[i] += (s.ag[i] - grav[i]) * dt / (MOTION.gravityMs + dt);
+      }
+      var gl = grav ? Math.sqrt(dot3(grav, grav)) : 0;
+      if (!(gl > 1)) return null;   /* no direction of gravity yet */
+      var u = [grav[0] / gl, grav[1] / gl, grav[2] / gl], v = null;
+      if (num3(s.a)) {
+        v = Math.abs(dot3(s.a, u)) / MOTION.g;
+        win.nv++; win.sv2 += v * v;
+        if (v > win.peak) win.peak = v;
+        if (armed && v > MOTION.hitG) { win.hits++; armed = false; }
+        else if (!armed && v < MOTION.rearmG) armed = true;
+      }
+      if (num3(s.r)) {
+        var k = dot3(s.r, u), w = [s.r[0] - k * u[0], s.r[1] - k * u[1], s.r[2] - k * u[2]];
+        win.nt++; win.st2 += dot3(w, w);
+        win.tilts.push({ t: s.t, w: w });
+      }
+      return v;
+    }
+    function take() {
+      var tilt = win.nt ? Math.sqrt(win.st2 / win.nt) : null;
+      var out = {
+        n: win.n,
+        vrms: win.nv ? Math.sqrt(win.sv2 / win.nv) : null,
+        vpeak: win.nv ? win.peak : null,
+        hits: win.nv ? win.hits : null,
+        tilt: tilt,
+        tiltPeriod: tilt != null && tilt >= MOTION.tiltFloor ? tiltPeriod(win.tilts) : null
+      };
+      clear();
+      return out;
+    }
+    function restart() { grav = null; lastT = null; armed = true; clear(); }
+    return { add: add, take: take, restart: restart };
+  }
+
+  /* The average period of the tilt in one window, in seconds, or null. The tilt is a vector, and the boat can roll
+     about any axis of the phone, so the period comes from the tilt's part along the axis that carries most of it:
+     the first principal axis of the tilt vectors. A crossing counts when that part passes from under -band to
+     over +band, or back, where band is MOTION.tiltBand of its RMS, so noise near zero adds no crossings. Two
+     crossings make half a period. */
+  function tiltPeriod(tilts) {
+    if (tilts.length < 3) return null;
+    var C = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], e = null, big = -1, i, j;
+    tilts.forEach(function (q) {
+      for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) C[i][j] += q.w[i] * q.w[j];
+      var m = dot3(q.w, q.w);
+      if (m > big) { big = m; e = q.w.slice(); }
+    });
+    for (var it = 0; it < 50; it++) {
+      var f = [dot3(C[0], e), dot3(C[1], e), dot3(C[2], e)], fl = Math.sqrt(dot3(f, f));
+      if (!(fl > 0)) return null;
+      e = [f[0] / fl, f[1] / fl, f[2] / fl];
+    }
+    var p = tilts.map(function (q) { return dot3(q.w, e); });
+    var rms = Math.sqrt(p.reduce(function (s, x) { return s + x * x; }, 0) / p.length), band = MOTION.tiltBand * rms;
+    var side = 0, cross = [];
+    p.forEach(function (x, k) {
+      var now = x > band ? 1 : x < -band ? -1 : 0;
+      if (!now) return;
+      if (side && now !== side) cross.push(tilts[k].t);
+      side = now;
+    });
+    if (cross.length < 2) return null;
+    return 2 * (cross[cross.length - 1] - cross[0]) / (cross.length - 1) / 1000;
+  }
+
+  /* Position, speed and course from the GPS fixes of one window. A fix is { t, lat, lon, acc, speed, heading }:
+     acc the radius of its accuracy in meters, speed in meters a second, heading in degrees true; speed and
+     heading may be null. The position and accuracy are the last fix's. The speed over ground is the mean of the
+     fixes' speeds, in knots; the course is the mean of their headings, weighted by speed. A window whose fixes
+     give no speed takes the speed and course from its first and last fixes, when they are 5 seconds or more
+     apart. Returns null without a fix. */
+  var KN_MS = 1852 / 3600;
+  function fixSummary(fixes) {
+    if (!fixes.length) return null;
+    var last = fixes[fixes.length - 1], out = { lat: last.lat, lon: last.lon, acc: last.acc == null ? null : last.acc, sog: null, cog: null };
+    var sp = fixes.filter(function (f) { return f.speed != null && isFinite(f.speed) && f.speed >= 0; });
+    if (sp.length) {
+      out.sog = sp.reduce(function (s, f) { return s + f.speed; }, 0) / sp.length / KN_MS;
+      var sx = 0, sy = 0;
+      sp.forEach(function (f) {
+        if (f.heading == null || !isFinite(f.heading) || !(f.speed > 0)) return;
+        sx += f.speed * Math.sin(f.heading * RAD); sy += f.speed * Math.cos(f.heading * RAD);
+      });
+      if (sx || sy) out.cog = (Math.atan2(sx, sy) / RAD + 360) % 360;
+      return out;
+    }
+    var first = fixes[0], dt = (last.t - first.t) / 1000;
+    if (dt >= 5) {
+      var dx = (last.lon - first.lon) * Math.cos((first.lat + last.lat) / 2 * RAD) * 60, dy = (last.lat - first.lat) * 60;
+      out.sog = Math.hypot(dx, dy) / (dt / 3600);
+      if (dx || dy) out.cog = (Math.atan2(dx, dy) / RAD + 360) % 360;
+    }
+    return out;
+  }
+
+  /* underway at MOTION.underwayKn and over, otherwise rest; null without a speed. */
+  function tripMode(sog) {
+    if (sog == null || !isFinite(sog)) return null;
+    return sog >= MOTION.underwayKn ? 'underway' : 'rest';
+  }
+
+  /* Distance in nautical miles between two positions in degrees, on a flat earth: the windows are seconds apart. */
+  function fixNm(p, q) {
+    return Math.hypot((q.lon - p.lon) * Math.cos((p.lat + q.lat) / 2 * RAD), q.lat - p.lat) * 60;
+  }
+
   /* ---------- Run home ---------- */
 
   /* The latest time to leave for home: last light, less the run, less the owner's margin. run is the trip time
@@ -1009,7 +1168,8 @@ var Engine = (function () {
     MIN: MIN, HOUR: HOUR, DAY: DAY,
     LIMITS: LIMITS, windows: windows, rankWindows: rankWindows, dayWindows: dayWindows, leaveBy: leaveBy,
     rampColor: rampColor, windColor: windColor, laneTime: laneTime,
-    COMFORT: COMFORT, shallowWaves: shallowWaves, seaAngle: seaAngle, scoreLeg: scoreLeg, findPath: findPath, routeLegs: routeLegs,
+    COMFORT: COMFORT, shallowWaves: shallowWaves, seaAngle: seaAngle, scoreLeg: scoreLeg, scoreCond: scoreCond, findPath: findPath, routeLegs: routeLegs,
+    MOTION: MOTION, motionMeter: motionMeter, fixSummary: fixSummary, tripMode: tripMode, fixNm: fixNm,
     scoreRoute: scoreRoute, joinStretches: joinStretches, worstStretch: worstStretch, laneCrossings: laneCrossings,
     depthAt: depthAt, depthAtTime: depthAtTime, medianDepth: medianDepth, nearestSpot: nearestSpot, pngChunks: pngChunks, pngValues: pngValues,
     cellDepths: cellDepths, lowestTides: lowestTides, shoalGrid: shoalGrid, leastDepth: leastDepth,

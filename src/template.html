@@ -167,8 +167,12 @@
         </section>
 
         <div class="unit nowside">
-          <h2 class="stage"><span class="idx">02</span><span id="hereTitle">Here, now</span><span class="stage-note" id="hereTime"></span></h2>
+          <div class="stagebar">
+            <h2 class="stage"><span class="idx">02</span><span id="hereTitle">Here, now</span><span class="stage-note" id="hereTime"></span></h2>
+            <button type="button" id="recStart">Record trip</button>
+          </div>
           <p class="posline" id="posLine" aria-live="polite"></p>
+          <div class="recbar" id="recBar" hidden></div>
           <div class="herecards" id="hereCards"></div>
           <h2 class="stage"><span class="idx">03</span><span id="next6Title">Next 6 hours here</span></h2>
           <div class="next6" id="next6"></div>
@@ -279,6 +283,28 @@
   </form>
 </dialog>
 
+<dialog class="sheet narrow" id="rateSheet" aria-labelledby="rateTitle">
+  <form id="rateForm">
+    <div class="sheet-head">
+      <h2 id="rateTitle">Rate the trip</h2>
+      <button type="button" id="rateSkip">Skip</button>
+    </div>
+    <div class="sheet-body">
+      <div class="unit">
+        <p class="lede" id="rateLede"></p>
+        <h3 class="limhead" id="rateUnderwayName">Underway</h3>
+        <div class="rategroup" role="group" aria-labelledby="rateUnderwayName" data-rate="underway"></div>
+        <h3 class="limhead" id="rateRestName">At rest</h3>
+        <div class="rategroup" role="group" aria-labelledby="rateRestName" data-rate="rest"></div>
+        <h3 class="limhead" id="rateCauseName">The worst of it</h3>
+        <div class="rategroup cause" role="group" aria-labelledby="rateCauseName" data-rate="cause"></div>
+        <p class="small">Select a button again to clear it. A rating left clear is skipped.</p>
+        <button type="submit" class="reset">Save</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
 <dialog class="sheet" id="tables" aria-labelledby="tablesTitle">
   <div class="sheet-head">
     <h2 id="tablesTitle">Tables for <span id="tablesFor"></span></h2>
@@ -293,6 +319,7 @@
     </div>
     <section class="unit" id="weather"></section>
     <section class="unit" id="ahead"></section>
+    <section class="unit" id="trips"></section>
     <footer class="foot">
       <div>
         <h4>Tides</h4>
@@ -329,6 +356,7 @@
         <p>The Now screen measures from the iPad's position, and from the selected spot while it has none. The tide and the bite come from the nearest tide spot. Wind over your limit shows in red.</p>
         <p>In the next six hours, each slot holds one hour: an arrow that points downwind, the wind in knots, and a bar for the chop. The ground is darker at night, green bands mark solunar periods, and blue lines mark high and low water.</p>
         <p>Run home gives the latest time to leave: last light, less the trip home, less your margin. The trip follows a path over open water from your position to home, drawn dotted on the map, at comfortable speeds for the sea leaving now. Route, on either screen, draws a path to a place and rates it from Easy to Very rough.</p>
+        <p>Record trip measures how the boat moves, to check the route's ratings against. Fix the phone to the boat first: in a hand or a pocket it measures you. Every 10 seconds the page stores the vertical force on the boat, its roll and pitch, its position, speed and course, the forecast there, and, while underway, the rating that the route's rule gives for it. The page records only while it is open with the screen on. The trips stay on the device that recorded them until you export them, under Trips.</p>
       </div>
     </footer>
   </div>
